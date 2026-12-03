@@ -1,3 +1,10 @@
+import {
+  readSettings,
+  settingsBody,
+  type Airport,
+  type Values,
+} from './settings'
+
 export type RunStatus =
   'DRAFT' | 'RUNNING' | 'PAUSED' | 'FINISHED' | 'CANCELLED' | 'FAILED'
 
@@ -30,7 +37,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  decode?: (source: string) => T,
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api/core${path}`, {
@@ -60,7 +71,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     )
   }
   if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
+  return decode
+    ? decode(await response.text())
+    : (response.json() as Promise<T>)
 }
 
 function json(
@@ -74,7 +87,70 @@ function json(
   }
 }
 
+const airportCacheTtl = 15 * 60 * 1000
+let airportCatalog: Promise<Airport[]> | undefined
+let airportExpires = 0
+
+function catalog() {
+  if (!airportCatalog || Date.now() >= airportExpires) {
+    airportExpires = Date.now() + airportCacheTtl
+    airportCatalog = request<Airport[]>('/airport').catch((error: unknown) => {
+      airportCatalog = undefined
+      throw error
+    })
+  }
+  return airportCatalog
+}
+
+function normalizeAirportQuery(value: string) {
+  return value.trim().toLowerCase().replaceAll('ё', 'е')
+}
+
 export const api = {
+  async airports(search: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const airports = await catalog()
+    signal?.throwIfAborted()
+    const query = normalizeAirportQuery(search)
+    if (!query) return airports
+    const exact: Airport[] = []
+    const matching: Airport[] = []
+    for (const airport of airports) {
+      const code = airport.iataCode.toLowerCase()
+      if (code === query) exact.push(airport)
+      else if (
+        code.startsWith(query) ||
+        normalizeAirportQuery(airport.name).includes(query) ||
+        normalizeAirportQuery(airport.city).includes(query)
+      )
+        matching.push(airport)
+    }
+    return [...exact, ...matching]
+  },
+  async airport(code: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const airports = await catalog()
+    signal?.throwIfAborted()
+    const airport = airports.find((item) => item.iataCode === code)
+    if (!airport) throw new ApiError(404, 'Аэропорт не найден.')
+    return airport
+  },
+  settings: (id: string, signal?: AbortSignal) =>
+    request(
+      '/run/' + encodeURIComponent(id) + '/settings',
+      { signal },
+      readSettings,
+    ),
+  saveSettings: (id: string, values: Values) =>
+    request(
+      '/run/' + encodeURIComponent(id) + '/settings',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: settingsBody(values),
+      },
+      readSettings,
+    ),
   all: (signal?: AbortSignal) => request<Run[]>('/run/all', { signal }),
   get: (id: string, signal?: AbortSignal) =>
     request<Run>(`/run/${encodeURIComponent(id)}`, { signal }),

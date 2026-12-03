@@ -12,10 +12,12 @@
   import StatusBadge from './lib/components/StatusBadge.svelte'
   import RunForm from './lib/components/RunForm.svelte'
   import Modal from './lib/components/Modal.svelte'
+  import RunSettings from './lib/components/RunSettings.svelte'
   import LogoMark from './lib/components/LogoMark.svelte'
 
   let path = $state(window.location.pathname)
   let refresh = $state(0)
+  let listRetry = $state(0)
   const preview =
     import.meta.env.DEV &&
     (window.location.pathname === '/preview' ||
@@ -27,7 +29,9 @@
     : Promise.resolve(api)
   const runId = $derived(
     path.match(
-      preview ? /^\/preview\/runs\/([^/]+)\/?$/ : /^\/runs\/([^/]+)\/?$/,
+      preview
+        ? /^\/preview\/runs\/([^/]+)(?:\/settings)?\/?$/
+        : /^\/runs\/([^/]+)(?:\/settings)?\/?$/,
     )?.[1] ?? null,
   )
   const inRuns = $derived(
@@ -46,20 +50,52 @@
   let deleting = $state(false)
   let deleteError = $state('')
   let toast = $state('')
+  let settingsPanel: RunSettings | undefined = $state()
+  let settingsDirty = $state(false)
+  let settingsBusy = $state(false)
+  let pendingNavigation: (() => void) | null = $state(null)
+  let historyIndex = 0
+  let restoringHistory = false
+  let allowHistory = false
   let toastTimer: ReturnType<typeof setTimeout>
 
   onMount(() => {
-    const pop = () => {
+    window.history.replaceState({ airlineIndex: historyIndex }, '')
+    const pop = (event: PopStateEvent) => {
+      if (restoringHistory) {
+        restoringHistory = false
+        return
+      }
+      const next = event.state?.airlineIndex ?? historyIndex
+      const delta = next - historyIndex
+      if (!allowHistory && (settingsDirty || settingsBusy) && delta) {
+        restoringHistory = true
+        window.history.go(-delta)
+        if (!settingsBusy)
+          pendingNavigation = () => {
+            allowHistory = true
+            window.history.go(delta)
+          }
+        return
+      }
+      allowHistory = false
+      historyIndex = next
       path = window.location.pathname
     }
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (settingsDirty || settingsBusy) event.preventDefault()
+    }
+    window.addEventListener('beforeunload', beforeUnload)
     window.addEventListener('popstate', pop)
     return () => {
       window.removeEventListener('popstate', pop)
+      window.removeEventListener('beforeunload', beforeUnload)
       clearTimeout(toastTimer)
     }
   })
   $effect(() => {
     const active = inRuns
+    void listRetry
     void refresh
     if (!active) return
     const controller = new AbortController()
@@ -100,7 +136,8 @@
     notFound = false
     run = null
     try {
-      run = await (await client).get(id, signal)
+      const loaded = await (await client).get(id, signal)
+      if (!signal.aborted) run = loaded
     } catch (e) {
       if (signal.aborted) return
       notFound = e instanceof ApiError && e.status === 404
@@ -110,7 +147,8 @@
     }
   }
   function go(target: string) {
-    if (target !== path) window.history.pushState(null, '', target)
+    if (target !== path)
+      window.history.pushState({ airlineIndex: ++historyIndex }, '', target)
     path = target
     window.scrollTo({ top: 0 })
   }
@@ -124,8 +162,24 @@
     )
       return
     event.preventDefault()
-    go(target)
+    if (target !== path) protectNavigation(() => go(target))
   }
+  function protectNavigation(action: () => void) {
+    if (settingsBusy) return
+    if (settingsDirty) pendingNavigation = action
+    else action()
+  }
+  function leaveSettings() {
+    const next = pendingNavigation
+    pendingNavigation = null
+    next?.()
+  }
+  $effect(() => {
+    if (!run || run.id !== runId) {
+      settingsDirty = false
+      settingsBusy = false
+    }
+  })
   function notify(message: string) {
     toast = message
     clearTimeout(toastTimer)
@@ -141,8 +195,13 @@
       ? await (await client).update(editing.id, input)
       : await (await client).create(input)
     formOpen = false
-    refresh += 1
-    go(`${runsPath}/${saved.id}`)
+    if (updating) {
+      run = saved
+      runs = runs.map((item) => (item.id === saved.id ? saved : item))
+    } else {
+      refresh += 1
+      go(`${runsPath}/${saved.id}`)
+    }
     notify(updating ? 'Изменения сохранены' : 'Прогон создан')
   }
   async function remove() {
@@ -226,7 +285,11 @@
         >
         <button
           class="create-run"
-          onclick={() => openForm()}
+          onclick={() =>
+            protectNavigation(() => {
+              if (runId) go(runsPath)
+              openForm()
+            })}
           aria-label="Новый прогон"
           title="Новый прогон"><Plus size={19} strokeWidth={1.6} /></button
         >
@@ -240,7 +303,7 @@
           </div>
         {:else if listError}<div class="sidebar-state sidebar-error">
             <p role="alert">{listError}</p>
-            <button class="btn secondary" onclick={() => (refresh += 1)}
+            <button class="btn secondary" onclick={() => (listRetry += 1)}
               ><RotateCw size={14} />Попробовать снова</button
             >
           </div>
@@ -294,8 +357,13 @@
               ? 'Создайте прогон, задайте имя и добавьте описание.'
               : 'Откройте прогон в списке слева или создайте новый.'}
           </p>
-          <button class="btn secondary" onclick={() => openForm()}
-            ><Plus size={16} />Создать прогон</button
+          <button
+            class="btn secondary"
+            onclick={() =>
+              protectNavigation(() => {
+                if (runId) go(runsPath)
+                openForm()
+              })}><Plus size={16} />Создать прогон</button
           >
         </section>
       {:else if loading}
@@ -320,7 +388,7 @@
             ><RotateCw size={16} />Попробовать снова</button
           >
         </section>
-      {:else if run}
+      {:else if run && run.id === runId}
         <article class="run-detail">
           <div class="detail-header">
             <div class="run-title-line">
@@ -328,7 +396,10 @@
               <StatusBadge status={run.status} />
             </div>
             <div class="detail-actions">
-              <button class="btn secondary" onclick={() => openForm(run)}
+              <button
+                class="btn secondary"
+                disabled={settingsBusy}
+                onclick={() => openForm(run)}
                 ><Pencil size={15} />Изменить</button
               ><button
                 class="btn tertiary icon-btn"
@@ -336,6 +407,7 @@
                   deleteError = ''
                   deleteOpen = true
                 }}
+                disabled={settingsBusy}
                 aria-label="Удалить прогон"><Trash2 size={17} /></button
               >
             </div>
@@ -345,6 +417,25 @@
               {run.description || 'Описание пока не добавлено.'}
             </p>
           </section>
+          {#key run.id}
+            <RunSettings
+              runId={run.id}
+              status={run.status}
+              {client}
+              bind:this={settingsPanel}
+              bind:dirty={settingsDirty}
+              bind:busy={settingsBusy}
+              onsaved={() => notify('Настройки сохранены')}
+              onrun={(fresh) => {
+                run = fresh
+                runs = runs.map((item) => (item.id === fresh.id ? fresh : item))
+              }}
+              onmissing={() => {
+                notFound = true
+                run = null
+              }}
+            />
+          {/key}
         </article>
       {/if}
     </main>
@@ -360,6 +451,43 @@
   </main>
 {/if}
 
+{#if pendingNavigation}
+  <Modal
+    titleId="leave-settings"
+    busy={settingsBusy}
+    onclose={() => (pendingNavigation = null)}
+  >
+    <div class="dialog-heading">
+      <h2 id="leave-settings">Сохранить изменения перед выходом?</h2>
+    </div>
+    <div class="dialog-actions settings-dialog-actions">
+      <button
+        class="btn secondary"
+        disabled={settingsBusy}
+        onclick={() => (pendingNavigation = null)}>Остаться</button
+      >
+      <button
+        class="btn secondary"
+        disabled={settingsBusy}
+        onclick={() => {
+          settingsDirty = false
+          leaveSettings()
+        }}>Выйти без сохранения</button
+      >
+      {#if run?.status === 'DRAFT'}
+        <button
+          class="btn"
+          disabled={settingsBusy}
+          onclick={async () => {
+            const saved = await settingsPanel?.save()
+            if (saved) leaveSettings()
+            else pendingNavigation = null
+          }}>{settingsBusy ? 'Сохранение…' : 'Сохранить и перейти'}</button
+        >
+      {/if}
+    </div>
+  </Modal>
+{/if}
 {#if formOpen}<RunForm
     run={editing}
     onsave={save}
