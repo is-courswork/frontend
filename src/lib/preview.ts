@@ -1,3 +1,4 @@
+import { readSettings, settingsBody, type Values } from './settings'
 import { ApiError, type Run, type RunInput, type api } from './api'
 
 // Loaded only by Vite's development preview. It never calls the real API.
@@ -54,7 +55,87 @@ function find(id: string): Run {
   return run
 }
 
+const airports = [
+  {
+    iataCode: 'LED',
+    city: 'Санкт-Петербург',
+    name: 'Пулково',
+    country: 'Россия',
+  },
+  { iataCode: 'SVO', city: 'Москва', name: 'Шереметьево', country: 'Россия' },
+  { iataCode: 'KZN', city: 'Казань', name: 'Казань', country: 'Россия' },
+  { iataCode: 'AER', city: 'Сочи', name: 'Сочи', country: 'Россия' },
+]
+const example = readSettings(
+  JSON.stringify({
+    simulation: { seed: 493127, demand_multiplier: 1 },
+    timing: {
+      sales_start: '2026-12-03T08:00:00Z',
+      departure: '2026-12-12T15:00:00Z',
+      check_in_start: 120,
+      check_in_end: 40,
+      refund_end: 180,
+    },
+    flight: {
+      departure_airport: 'LED',
+      arrival_airport: 'SVO',
+      seats: { ECONOMY: 72, BUSINESS: 12 },
+    },
+    pricing: {
+      ECONOMY: {
+        base_price: 5000,
+        dynamic_enabled: true,
+        min_price: 3500,
+        max_price: 8000,
+        load_weight: 1,
+        time_weight: 0.5,
+      },
+      BUSINESS: { base_price: 16000, dynamic_enabled: false },
+    },
+    overbooking: {
+      ECONOMY: { enabled: true, extra_seats: 5, compensation: 7000 },
+      BUSINESS: { enabled: false },
+    },
+    costs: {
+      fixed_flight_cost: 210000,
+      per_passenger_cost: { ECONOMY: 450, BUSINESS: 1300 },
+    },
+  }),
+)
+const settings = new Map([
+  ['preview-draft', example],
+  ['preview-running', example],
+])
+
 export const previewApi: typeof api = {
+  async airports(search, signal) {
+    signal?.throwIfAborted()
+    return airports.filter((airport) =>
+      Object.values(airport).some((value) =>
+        value.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
+    )
+  },
+  async airport(code, signal) {
+    signal?.throwIfAborted()
+    const airport = airports.find((item) => item.iataCode === code)
+    if (!airport) throw new ApiError(404, 'Аэропорт не найден.')
+    return airport
+  },
+  async settings(id, signal) {
+    signal?.throwIfAborted()
+    find(id)
+    const value = settings.get(id)
+    if (!value) throw new ApiError(404, 'Настройки не сохранены.')
+    return { ...value }
+  },
+  async saveSettings(id: string, values: Values) {
+    if (find(id).status !== 'DRAFT')
+      throw new ApiError(409, 'Настройки доступны только для просмотра.')
+    const saved = readSettings(settingsBody(values))
+    settings.set(id, saved)
+    return { ...saved }
+  },
   async all(signal?: AbortSignal) {
     signal?.throwIfAborted()
     return structuredClone(runs)
@@ -80,6 +161,7 @@ export const previewApi: typeof api = {
   },
   async delete(id: string) {
     find(id)
+    settings.delete(id)
     runs = runs.filter((item) => item.id !== id)
   },
 }
