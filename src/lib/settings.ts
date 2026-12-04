@@ -198,9 +198,21 @@ export function validate(values: Values) {
     }
   }
   const [sales, departure] = dates.map(({ key }) => dateUtc(values[key]))
-  if (sales && departure && sales >= departure)
-    errors[dates[0].key] = 'Начало продаж должно быть раньше вылета.'
-  const [open, close] = intervals.map(({ key }) => key)
+  const minutesUntilDeparture =
+    (Date.parse(departure) - Date.parse(sales)) / 60000
+  const [open, close, refund] = intervals.map(({ key }) => key)
+  if (!errors[open] && minutesUntilDeparture <= Number(values[open]))
+    errors[dates[0].key] =
+      'Начало продаж должно быть раньше открытия регистрации.'
+  if (
+    !errors[refund] &&
+    !errors[close] &&
+    Number(values[refund]) < Number(values[close])
+  )
+    errors[refund] =
+      'Возвраты должны закончиться не позднее закрытия регистрации.'
+  if (!errors[refund] && minutesUntilDeparture < Number(values[refund]))
+    errors[refund] = 'Возвраты не могут закончиться раньше начала продаж.'
   if (
     !errors[open] &&
     !errors[close] &&
