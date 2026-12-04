@@ -12,8 +12,9 @@
   import StatusBadge from './lib/components/StatusBadge.svelte'
   import RunForm from './lib/components/RunForm.svelte'
   import Modal from './lib/components/Modal.svelte'
-  import RunSettings from './lib/components/RunSettings.svelte'
+  import RunWorkspace from './lib/components/RunWorkspace.svelte'
   import LogoMark from './lib/components/LogoMark.svelte'
+  import { isActive } from './lib/simulation'
 
   let path = $state(window.location.pathname)
   let refresh = $state(0)
@@ -50,7 +51,7 @@
   let deleting = $state(false)
   let deleteError = $state('')
   let toast = $state('')
-  let settingsPanel: RunSettings | undefined = $state()
+  let workspace: RunWorkspace | undefined = $state()
   let settingsDirty = $state(false)
   let settingsBusy = $state(false)
   let pendingNavigation: (() => void) | null = $state(null)
@@ -146,6 +147,19 @@
       if (!signal.aborted) loading = false
     }
   }
+  function applyRun(fresh: Run) {
+    if (runId === fresh.id) {
+      if (fresh.status !== 'DRAFT' && run?.status === 'DRAFT') {
+        settingsDirty = settingsBusy = false
+        if (/\/settings\/?$/.test(path)) {
+          path = `${runsPath}/${fresh.id}`
+          window.history.replaceState({ airlineIndex: historyIndex }, '', path)
+        }
+      }
+      run = fresh
+    }
+    runs = runs.map((item) => (item.id === fresh.id ? fresh : item))
+  }
   function go(target: string) {
     if (target !== path)
       window.history.pushState({ airlineIndex: ++historyIndex }, '', target)
@@ -205,7 +219,7 @@
     notify(updating ? 'Изменения сохранены' : 'Прогон создан')
   }
   async function remove() {
-    if (!run || deleting) return
+    if (!run || deleting || isActive(run.status)) return
     deleting = true
     deleteError = ''
     try {
@@ -407,29 +421,28 @@
                   deleteError = ''
                   deleteOpen = true
                 }}
-                disabled={settingsBusy}
+                disabled={settingsBusy || isActive(run.status)}
+                title={isActive(run.status)
+                  ? 'Сначала остановите прогон'
+                  : undefined}
                 aria-label="Удалить прогон"><Trash2 size={17} /></button
               >
             </div>
           </div>
-          <section class="detail-description" aria-label="Описание">
-            <p class="prose" class:no-description={!run.description}>
-              {run.description || 'Описание пока не добавлено.'}
-            </p>
-          </section>
           {#key run.id}
-            <RunSettings
-              runId={run.id}
-              status={run.status}
+            <RunWorkspace
+              {run}
               {client}
-              bind:this={settingsPanel}
+              {preview}
+              simulationHref={`${runsPath}/${run.id}`}
+              settingsHref={`${runsPath}/${run.id}/settings`}
+              settingsSelected={/\/settings\/?$/.test(path)}
+              bind:this={workspace}
               bind:dirty={settingsDirty}
               bind:busy={settingsBusy}
               onsaved={() => notify('Настройки сохранены')}
-              onrun={(fresh) => {
-                run = fresh
-                runs = runs.map((item) => (item.id === fresh.id ? fresh : item))
-              }}
+              onrun={applyRun}
+              onnavigate={navigate}
               onmissing={() => {
                 notFound = true
                 run = null
@@ -479,7 +492,7 @@
           class="btn"
           disabled={settingsBusy}
           onclick={async () => {
-            const saved = await settingsPanel?.save()
+            const saved = await workspace?.save()
             if (saved) leaveSettings()
             else pendingNavigation = null
           }}>{settingsBusy ? 'Сохранение…' : 'Сохранить и перейти'}</button

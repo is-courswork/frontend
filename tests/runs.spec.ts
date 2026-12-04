@@ -5,7 +5,7 @@ const original = {
   id,
   name: 'Базовый сценарий',
   description: 'Исходная гипотеза',
-  status: 'RUNNING',
+  status: 'FINISHED',
   createdAt: '2026-11-14T00:00:00Z',
 }
 
@@ -65,7 +65,7 @@ test('open a run, edit its description without changing status, then delete', as
   await page.getByRole('textbox', { name: 'Описание', exact: true }).fill('')
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await expect(page.getByText('Описание пока не добавлено.')).toBeVisible()
-  await expect(page.locator('.run-detail .badge')).toHaveText('Выполняется')
+  await expect(page.locator('.run-detail .badge')).toHaveText('Завершён')
   expect(writes[0]).toEqual({
     method: 'PATCH',
     body: { name: original.name, description: null },

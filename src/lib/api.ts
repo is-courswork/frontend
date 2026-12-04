@@ -37,14 +37,14 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
-  path: string,
+export async function requestJson<T>(
+  url: string,
   options: RequestInit = {},
   decode?: (source: string) => T,
 ): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`/api/core${path}`, {
+    response = await fetch(url, {
       ...options,
       headers: { Accept: 'application/json', ...options.headers },
       signal: options.signal
@@ -74,6 +74,14 @@ async function request<T>(
   return decode
     ? decode(await response.text())
     : (response.json() as Promise<T>)
+}
+
+function request<T>(
+  path: string,
+  options?: RequestInit,
+  decode?: (source: string) => T,
+) {
+  return requestJson<T>(`/api/core${path}`, options, decode)
 }
 
 function json(
