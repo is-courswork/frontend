@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './settings.css';
+@import './simulation.css';
 
 @theme {
   --color-paper: #faf9f5;

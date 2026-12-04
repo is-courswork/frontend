@@ -34,6 +34,7 @@
     onsaved,
     onrun,
     onmissing,
+    onstart,
   }: {
     runId: string
     status: Run['status']
@@ -43,6 +44,7 @@
     onsaved: () => void
     onrun: (run: Run) => void
     onmissing: () => void
+    onstart?: () => Promise<void>
   } = $props()
   let values = $state<Values>({})
   let baseline = $state<Values>({})
@@ -51,8 +53,13 @@
   let loading = $state(true)
   let loadError = $state('')
   let saveError = $state('')
+  let startError = $state('')
   let saved = $state(false)
   let blocked = $state(false)
+  let starting = $state(false)
+  let serverFields = $state<
+    Record<string, { message: string; value?: string }>
+  >({})
   let loadController: AbortController | undefined
   let resetOpen = $state(false)
   let form: HTMLFormElement | undefined = $state()
@@ -124,9 +131,13 @@
     touched = {}
     submitted = false
     saveError = ''
+    startError = ''
+    serverFields = {}
     resetOpen = false
   }
   function errorFor(key: string) {
+    const issue = serverFields[key]
+    if (issue && issue.value === values[key]) return issue.message
     return submitted || touched[key] ? errors[key] : undefined
   }
   function openCabin(cabin: Cabin) {
@@ -142,24 +153,80 @@
     touched[key] = 'yes'
   }
 
+  async function focusFirstError() {
+    await tick()
+    const first = form?.querySelector<HTMLElement>(
+      '[aria-invalid="true"], [data-invalid="true"]:not(:disabled)',
+    )
+    for (
+      let node = first?.parentElement;
+      node;
+      node = node.parentElement ?? undefined
+    ) {
+      if (node instanceof HTMLDetailsElement) node.open = true
+    }
+    first?.scrollIntoView({ block: 'center' })
+    first?.focus({ preventScroll: true })
+  }
+
+  async function showFieldIssues(error: unknown) {
+    if (!(error instanceof ApiError) || !error.fieldErrors?.length) return
+    serverFields = Object.fromEntries(
+      error.fieldErrors.map(({ field, message }) => {
+        const key = field.replace(/^(?:(?:request|settings|body)\.)+/, '')
+        return [key, { message, value: values[key] }]
+      }),
+    )
+    await focusFirstError()
+  }
+
+  export function launchState() {
+    return {
+      enabled: !!onstart && writable && !busy && !loading && !loadError,
+      starting,
+      saveFirst: dirty || !saved,
+    }
+  }
+
+  export async function launch() {
+    if (!onstart || !launchState().enabled) return
+    const saveFirst = dirty || !saved
+    if (saveFirst && !(await save())) return
+    if (!writable) return
+    if (!saveFirst && Object.keys(errors).length) {
+      submitted = true
+      await focusFirstError()
+      return
+    }
+    busy = starting = true
+    startError = ''
+    serverFields = {}
+    try {
+      await onstart()
+    } catch (error) {
+      busy = false
+      startError =
+        error instanceof Error ? error.message : 'Не удалось запустить прогон.'
+      await showFieldIssues(error)
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          onrun(await (await client).get(runId))
+        } catch {
+          /* A retry still uses the same run ID. */
+        }
+      }
+    } finally {
+      busy = starting = false
+    }
+  }
+
   export async function save(): Promise<boolean> {
     if (!writable || busy || loading) return false
     saveError = ''
+    serverFields = {}
     submitted = true
     if (Object.keys(errors).length) {
-      await tick()
-      const first = form?.querySelector<HTMLElement>(
-        '[aria-invalid="true"], [data-invalid="true"]:not(:disabled)',
-      )
-      for (
-        let node = first?.parentElement;
-        node;
-        node = node.parentElement ?? undefined
-      ) {
-        if (node instanceof HTMLDetailsElement) node.open = true
-      }
-      first?.scrollIntoView({ block: 'center' })
-      first?.focus({ preventScroll: true })
+      await focusFirstError()
       return false
     }
     busy = true
@@ -190,6 +257,8 @@
           blocked = true
           saveError = 'Прогон не найден. Введённые значения остались на экране.'
         }
+        busy = false
+        await showFieldIssues(error)
       }
       return false
     } finally {
@@ -290,6 +359,9 @@
       </p>
     {:else if !saved && !blocked}<p class="settings-notice">
         Настройте параметры прогона.
+      </p>{/if}
+    {#if startError}<p class="error-banner run-start-error" role="alert">
+        {startError}
       </p>{/if}
     <section class="settings-section" aria-labelledby="flight-heading">
       <h2 id="flight-heading">Рейс</h2>

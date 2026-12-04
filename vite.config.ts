@@ -12,8 +12,15 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       proxy: {
-        '/api': {
+        '/api/core': {
           target: env.API_PROXY_TARGET || 'https://airlines.arhr.tech',
+          changeOrigin: true,
+        },
+        '/api/simulation': {
+          target:
+            env.SIMULATION_PROXY_TARGET ||
+            env.API_PROXY_TARGET ||
+            'https://airlines.arhr.tech',
           changeOrigin: true,
         },
       },
