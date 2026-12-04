@@ -70,7 +70,7 @@ const example = readSettings(
   JSON.stringify({
     simulation: { seed: 493127, demand_multiplier: 1 },
     timing: {
-      sales_start: '2026-12-03T08:00:00Z',
+      sales_start: '2026-11-20T08:00:00Z',
       departure: '2026-12-12T15:00:00Z',
       check_in_start: 120,
       check_in_end: 40,
@@ -105,6 +105,33 @@ const example = readSettings(
 const settings = new Map([
   ['preview-draft', example],
   ['preview-running', example],
+  [
+    'preview-finished',
+    readSettings(
+      JSON.stringify({
+        ...JSON.parse(settingsBody(example)),
+        overbooking: {
+          ECONOMY: { enabled: false },
+          BUSINESS: { enabled: true, extra_seats: 3, compensation: 15000 },
+        },
+        costs: {
+          fixed_flight_cost: 250000,
+          per_passenger_cost: { ECONOMY: 1500, BUSINESS: 3000 },
+        },
+        pricing: {
+          ECONOMY: {
+            base_price: 5000,
+            dynamic_enabled: true,
+            min_price: 3500,
+            max_price: 8000,
+            load_weight: 1,
+            time_weight: 0.5,
+          },
+          BUSINESS: { base_price: 10000, dynamic_enabled: false },
+        },
+      }),
+    ),
+  ],
 ])
 
 export const previewApi: typeof api = {

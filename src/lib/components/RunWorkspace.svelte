@@ -39,6 +39,7 @@
   let panel: RunSettings | undefined = $state()
   const launch = $derived(panel?.launchState())
   const active = $derived(isActive(run.status))
+  const reportPreview = $derived(preview && run.id === 'preview-finished')
   const lifetime = new AbortController()
   onDestroy(() => lifetime.abort())
 
@@ -72,33 +73,34 @@
   }
 </script>
 
-<div class="run-summary">
-  <section class="detail-description" aria-label="Описание">
-    <p class="prose" class:no-description={!run.description}>
-      {run.description || 'Описание пока не добавлено.'}
-    </p>
-  </section>
-  {#if run.status === 'DRAFT' && !preview}
-    <button
-      class="btn run-launch"
-      type="button"
-      disabled={!launch?.enabled}
-      onclick={() => panel?.launch()}
-    >
-      {#if launch?.starting}<LoaderCircle size={16} class="spin" />Запуск…
-      {:else}<Play size={15} />{launch?.saveFirst
-          ? 'Сохранить и запустить'
-          : 'Запустить прогон'}{/if}
-    </button>
-  {/if}
-</div>
+{#if !reportPreview}<div class="run-summary">
+    <section class="detail-description" aria-label="Описание">
+      <p class="prose" class:no-description={!run.description}>
+        {run.description || 'Описание пока не добавлено.'}
+      </p>
+    </section>
+    {#if run.status === 'DRAFT' && !preview}
+      <button
+        class="btn run-launch"
+        type="button"
+        disabled={!launch?.enabled}
+        onclick={() => panel?.launch()}
+      >
+        {#if launch?.starting}<LoaderCircle size={16} class="spin" />Запуск…
+        {:else}<Play size={15} />{launch?.saveFirst
+            ? 'Сохранить и запустить'
+            : 'Запустить прогон'}{/if}
+      </button>
+    {/if}
+  </div>{/if}
 
-{#if active && !preview}
+{#if (active && !preview) || reportPreview}
   <nav class="run-tabs" aria-label="Разделы прогона">
     <a
       href={simulationHref}
       aria-current={!settingsSelected ? 'page' : undefined}
-      onclick={(event) => onnavigate(event, simulationHref)}>Симуляция</a
+      onclick={(event) => onnavigate(event, simulationHref)}
+      >{reportPreview ? 'Отчёт' : 'Симуляция'}</a
     >
     <a
       href={settingsHref}
@@ -106,6 +108,9 @@
       onclick={(event) => onnavigate(event, settingsHref)}>Настройки</a
     >
   </nav>
+{/if}
+
+{#if active && !preview}
   <div hidden={settingsSelected}>
     <RunSimulation
       runId={run.id}
@@ -116,7 +121,11 @@
   </div>
 {/if}
 
-{#if run.status === 'DRAFT' || preview || (active && settingsSelected)}
+{#if import.meta.env.DEV && reportPreview && !settingsSelected}
+  {#await import('./RunReportPreview.svelte') then { default: RunReportPreview }}
+    <RunReportPreview />
+  {/await}
+{:else if run.status === 'DRAFT' || preview || (active && settingsSelected)}
   <RunSettings
     runId={run.id}
     status={run.status}
