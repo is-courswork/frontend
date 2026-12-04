@@ -4,6 +4,7 @@ import {
   type Airport,
   type Values,
 } from './settings'
+import type { Report, ReportResponse } from './report'
 
 export type RunStatus =
   'DRAFT' | 'RUNNING' | 'PAUSED' | 'FINISHED' | 'CANCELLED' | 'FAILED'
@@ -147,7 +148,7 @@ export const api = {
     request(
       '/run/' + encodeURIComponent(id) + '/settings',
       { signal },
-      readSettings,
+      (source) => readSettings(source),
     ),
   saveSettings: (id: string, values: Values) =>
     request(
@@ -157,11 +158,22 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: settingsBody(values),
       },
-      readSettings,
+      (source) => readSettings(source),
     ),
   all: (signal?: AbortSignal) => request<Run[]>('/run/all', { signal }),
   get: (id: string, signal?: AbortSignal) =>
     request<Run>(`/run/${encodeURIComponent(id)}`, { signal }),
+  report: (id: string, signal?: AbortSignal) =>
+    request<Report>(
+      `/run/${encodeURIComponent(id)}/report`,
+      { signal },
+      (source) => ({
+        ...(JSON.parse(source) as ReportResponse),
+        config: readSettings(source, 'settings'),
+      }),
+    ),
+  clone: (id: string) =>
+    request<Run>(`/run/${encodeURIComponent(id)}/clone`, { method: 'POST' }),
   create: (input: RunInput) =>
     request<Run>(
       '/run',

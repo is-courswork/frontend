@@ -539,6 +539,22 @@
   cursor: crosshair;
   border-radius: 6px;
 }
+.report-plot-guide,
+.report-plot-dot {
+  position: absolute;
+  pointer-events: none;
+}
+.report-plot-guide {
+  top: 14px;
+  bottom: 23px;
+  border-left: 1px dashed #a49a8c;
+}
+.report-plot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
 .report-price-change {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 228px), 1fr));

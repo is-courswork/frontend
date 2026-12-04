@@ -4,6 +4,8 @@ export const reportCabins = [
     key: 'economy',
     seats: 72,
     limit: 72,
+    peakActive: 51,
+    limitReachedAt: null,
     sold: 55,
     flown: 43,
     returns: 4,
@@ -20,6 +22,8 @@ export const reportCabins = [
     key: 'business',
     seats: 12,
     limit: 15,
+    peakActive: 15,
+    limitReachedAt: 7,
     sold: 15,
     flown: 12,
     returns: 0,
@@ -132,18 +136,4 @@ export const chartModes = [
       },
     ],
   },
-]
-
-export const dateLabels = [
-  '20 нояб. · 11:00',
-  '22 нояб. · 20:30',
-  '25 нояб. · 06:00',
-  '27 нояб. · 15:30',
-  '30 нояб. · 01:00',
-  '2 дек. · 10:30',
-  '4 дек. · 20:00',
-  '7 дек. · 05:30',
-  '9 дек. · 15:00',
-  '12 дек. · 16:00 · закрытие продаж',
-  '12 дек. · 18:00 · вылет',
 ]
