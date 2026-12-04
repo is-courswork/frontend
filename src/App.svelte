@@ -8,6 +8,7 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
   import ExternalLink from '@lucide/svelte/icons/external-link'
+  import Copy from '@lucide/svelte/icons/copy'
   import { api, ApiError, type Run, type RunInput } from './lib/api'
   import StatusBadge from './lib/components/StatusBadge.svelte'
   import RunForm from './lib/components/RunForm.svelte'
@@ -25,6 +26,9 @@
       window.location.pathname.startsWith('/preview/'))
   const homePath = preview ? '/preview' : '/'
   const runsPath = preview ? '/preview/runs' : '/runs'
+  const comparePath = preview ? '/preview/compare' : '/compare'
+  const comparing = $derived(path === comparePath || path === `${comparePath}/`)
+  let compareInitial = $state<string | null>(null)
   const client = preview
     ? import('./lib/preview').then(({ previewApi }) => previewApi)
     : Promise.resolve(api)
@@ -36,7 +40,7 @@
     )?.[1] ?? null,
   )
   const inRuns = $derived(
-    path === runsPath || path === `${runsPath}/` || !!runId,
+    path === runsPath || path === `${runsPath}/` || !!runId || comparing,
   )
   let runs = $state<Run[]>([])
   let listLoading = $state(false)
@@ -49,6 +53,7 @@
   let editing = $state<Run | null>(null)
   let deleteOpen = $state(false)
   let deleting = $state(false)
+  let cloning = $state(false)
   let deleteError = $state('')
   let toast = $state('')
   let workspace: RunWorkspace | undefined = $state()
@@ -149,7 +154,10 @@
   }
   function applyRun(fresh: Run) {
     if (runId === fresh.id) {
-      if (fresh.status !== 'DRAFT' && run?.status === 'DRAFT') {
+      const launched = fresh.status !== 'DRAFT' && run?.status === 'DRAFT'
+      const completed =
+        fresh.status === 'FINISHED' && run && isActive(run.status)
+      if (launched || completed) {
         settingsDirty = settingsBusy = false
         if (/\/settings\/?$/.test(path)) {
           path = `${runsPath}/${fresh.id}`
@@ -235,6 +243,28 @@
       deleting = false
     }
   }
+  async function cloneRun(id: string) {
+    if (cloning) return
+    protectNavigation(() => void copyRun(id))
+  }
+
+  async function copyRun(id: string) {
+    cloning = true
+    try {
+      const copy = await (await client).clone(id)
+      refresh += 1
+      go(`${runsPath}/${copy.id}/settings`)
+      notify('Создан черновик с копией настроек')
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? error.message
+          : 'Не удалось клонировать прогон.',
+      )
+    } finally {
+      cloning = false
+    }
+  }
 </script>
 
 <svelte:head
@@ -284,7 +314,7 @@
     </footer>
   </div>
 {:else if inRuns}
-  <div class="workspace" class:has-selection={!!runId}>
+  <div class="workspace" class:has-selection={!!runId || comparing}>
     <aside class="run-sidebar">
       <a
         href={homePath}
@@ -337,6 +367,17 @@
           </p>{/if}
       </nav>
       <footer class="sidebar-footer">
+        {#if !listError}
+          <a
+            class="quiet-link"
+            href={comparePath}
+            aria-current={comparing ? 'page' : undefined}
+            onclick={(event) => {
+              compareInitial = null
+              navigate(event, comparePath)
+            }}>Сравнение прогонов<ArrowRight size={13} /></a
+          >
+        {/if}
         {#if preview}<div class="preview-note">
             <span>Примеры прогонов</span><a href="/runs">Выйти</a>
           </div>{/if}
@@ -359,7 +400,20 @@
           onclick={(e) => navigate(e, homePath)}><LogoMark size={28} /></a
         >
       </div>
-      {#if !runId}
+      {#if comparing}
+        {#await import('./lib/components/CompareRuns.svelte') then { default: CompareRuns }}
+          <CompareRuns
+            {runs}
+            {client}
+            demo={preview}
+            {listLoading}
+            {listError}
+            onretrylist={() => (listRetry += 1)}
+            initial={compareInitial}
+            onclone={cloneRun}
+          />
+        {/await}
+      {:else if !runId}
         <section class="welcome">
           <h2>
             {!listLoading && !listError && !runs.length
@@ -410,6 +464,24 @@
               <StatusBadge status={run.status} />
             </div>
             <div class="detail-actions">
+              {#if run.status === 'FINISHED'}
+                {@const id = run.id}
+                <a
+                  class="btn secondary"
+                  href={comparePath}
+                  onclick={(event) => {
+                    compareInitial = id
+                    navigate(event, comparePath)
+                  }}>Сравнить</a
+                >
+                <button
+                  class="btn secondary"
+                  type="button"
+                  disabled={cloning || settingsBusy}
+                  onclick={() => cloneRun(id)}
+                  ><Copy size={15} />Клонировать</button
+                >
+              {/if}
               <button
                 class="btn secondary"
                 disabled={settingsBusy}

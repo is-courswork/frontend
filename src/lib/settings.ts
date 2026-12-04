@@ -257,7 +257,7 @@ function expandNumber(token: string): string {
 }
 
 // Preserve decimal and int64 tokens as strings for editing.
-export function readSettings(source: string): Values {
+export function readSettings(source: string, root?: string): Values {
   const values: Values = {}
   const data = JSON.parse(
     source.replace(
@@ -285,7 +285,7 @@ export function readSettings(source: string): Values {
       }
     }
   }
-  flatten(data)
+  flatten(root ? (data[root] as Record<string, unknown>) : data)
   return values
 }
 

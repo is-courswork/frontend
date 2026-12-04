@@ -4,7 +4,7 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import { ApiError, type api, type Run, type RunStatus } from '../api'
   import { isActive, simulationApi, type TerminalStatus } from '../simulation'
-  import { clock, date } from '../simulation-format'
+  import LoadRunReport from './LoadRunReport.svelte'
   import RunSettings from './RunSettings.svelte'
   import RunSimulation from './RunSimulation.svelte'
 
@@ -39,6 +39,9 @@
   let panel: RunSettings | undefined = $state()
   const launch = $derived(panel?.launchState())
   const active = $derived(isActive(run.status))
+  const hasReport = $derived(
+    run.status === 'FINISHED' && (!preview || run.id === 'preview-finished'),
+  )
   const lifetime = new AbortController()
   onDestroy(() => lifetime.abort())
 
@@ -72,33 +75,34 @@
   }
 </script>
 
-<div class="run-summary">
-  <section class="detail-description" aria-label="Описание">
-    <p class="prose" class:no-description={!run.description}>
-      {run.description || 'Описание пока не добавлено.'}
-    </p>
-  </section>
-  {#if run.status === 'DRAFT' && !preview}
-    <button
-      class="btn run-launch"
-      type="button"
-      disabled={!launch?.enabled}
-      onclick={() => panel?.launch()}
-    >
-      {#if launch?.starting}<LoaderCircle size={16} class="spin" />Запуск…
-      {:else}<Play size={15} />{launch?.saveFirst
-          ? 'Сохранить и запустить'
-          : 'Запустить прогон'}{/if}
-    </button>
-  {/if}
-</div>
+{#if !preview || !hasReport || settingsSelected}<div class="run-summary">
+    <section class="detail-description" aria-label="Описание">
+      <p class="prose" class:no-description={!run.description}>
+        {run.description || 'Описание пока не добавлено.'}
+      </p>
+    </section>
+    {#if run.status === 'DRAFT' && !preview}
+      <button
+        class="btn run-launch"
+        type="button"
+        disabled={!launch?.enabled}
+        onclick={() => panel?.launch()}
+      >
+        {#if launch?.starting}<LoaderCircle size={16} class="spin" />Запуск…
+        {:else}<Play size={15} />{launch?.saveFirst
+            ? 'Сохранить и запустить'
+            : 'Запустить прогон'}{/if}
+      </button>
+    {/if}
+  </div>{/if}
 
-{#if active && !preview}
+{#if (active && !preview) || hasReport}
   <nav class="run-tabs" aria-label="Разделы прогона">
     <a
       href={simulationHref}
       aria-current={!settingsSelected ? 'page' : undefined}
-      onclick={(event) => onnavigate(event, simulationHref)}>Симуляция</a
+      onclick={(event) => onnavigate(event, simulationHref)}
+      >{hasReport ? 'Отчёт' : 'Симуляция'}</a
     >
     <a
       href={settingsHref}
@@ -106,6 +110,9 @@
       onclick={(event) => onnavigate(event, settingsHref)}>Настройки</a
     >
   </nav>
+{/if}
+
+{#if active && !preview}
   <div hidden={settingsSelected}>
     <RunSimulation
       runId={run.id}
@@ -116,7 +123,9 @@
   </div>
 {/if}
 
-{#if run.status === 'DRAFT' || preview || (active && settingsSelected)}
+{#if hasReport && !settingsSelected}
+  <LoadRunReport runId={run.id} {client} demo={preview} />
+{:else if run.status === 'DRAFT' || preview || ((active || hasReport) && settingsSelected)}
   <RunSettings
     runId={run.id}
     status={run.status}
@@ -131,16 +140,7 @@
   />
 {:else if !active}
   <section class="simulation-result" aria-labelledby="result-heading">
-    {#if run.status === 'FINISHED'}
-      <h2 id="result-heading">Отчёт</h2>
-      <p>Симуляция завершена. Подробности отчёта появятся здесь.</p>
-      {#if run.finishedAt && Number.isFinite(Date.parse(run.finishedAt))}
-        {@const finished = new Date(run.finishedAt)}
-        <time datetime={run.finishedAt}
-          >{date.format(finished)} · {clock.format(finished)} UTC</time
-        >
-      {/if}
-    {:else if run.status === 'CANCELLED'}
+    {#if run.status === 'CANCELLED'}
       <h2 id="result-heading">Прогон отменён</h2>
       <p>
         Симуляция остановлена. Можно создать новый прогон с нужными настройками.
